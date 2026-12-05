@@ -6,6 +6,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from . import bailian
+
 DEFAULT_RELAY = 'https://cm.keran.cc'
 LEGACY_RELAY_HOST = 'cloudmic-next.keran.workers.dev'
 VOICES = {
@@ -46,7 +48,11 @@ class Settings:
     preview: bool = False
     appearance: str = 'light'
     azure_region: str = 'eastasia'
-    # Optional key is kept out of settings.json, in Windows Credential Manager.
+    bailian_region: str = 'cn-beijing'
+    bailian_workspace: str = ''
+    bailian_model: str = bailian.DEFAULT_MODEL
+    bailian_voice: str = bailian.DEFAULT_VOICE
+    # API keys are stored separately in Windows Credential Manager.
 
     @classmethod
     def load(cls):
@@ -59,9 +65,25 @@ class Settings:
                 obj['engine'] = 'kokoro'
             if type(obj.get('kokoro_voice')) is not int or not 0 <= obj['kokoro_voice'] <= 102:
                 obj.pop('kokoro_voice', None)
+            region = obj.get('bailian_region')
+            if region not in bailian.REGIONS.values():
+                region = 'cn-beijing'
+            obj['bailian_region'] = region
+            model = obj.get('bailian_model')
+            if model not in bailian.model_options(region).values():
+                model = bailian.DEFAULT_MODEL
+            obj['bailian_model'] = model
+            voices = bailian.voice_options(region, model).values()
+            if obj.get('bailian_voice') not in voices:
+                obj['bailian_voice'] = next(iter(voices))
+            workspace = obj.get('bailian_workspace', '')
+            try:
+                obj['bailian_workspace'] = bailian.validate_workspace(workspace) if isinstance(workspace, str) else ''
+            except ValueError:
+                obj['bailian_workspace'] = ''
             s = cls(**obj)
             validate_relay(s.relay)
-            if s.voice not in VOICES.values() or s.engine not in ('kokoro', 'edge', 'sapi', 'azure'):
+            if s.voice not in VOICES.values() or s.engine not in ('kokoro', 'edge', 'sapi', 'azure', 'bailian'):
                 raise ValueError('Invalid settings')
             return cls(**{**asdict(s), 'rate': max(-50, min(50, int(s.rate))), 'volume': max(0.0, min(1.0, float(s.volume)))})
         except (OSError, ValueError, TypeError):

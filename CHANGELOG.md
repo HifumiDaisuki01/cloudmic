@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.2.0
+
+- 新增阿里云百炼，支持多种 CosyVoice 和千问实时语音合成模型，音色按模型自动筛选。
+- 百炼与 Azure 的 API Key 单独保存在 Windows 凭据管理器。
+
 ## 2.1.0
 
 - Windows 桌面端默认使用随包提供的 Kokoro v1.1 INT8 本地语音。

@@ -16,9 +16,8 @@ from .branding import make_mark
 from .config import Settings, VOICES, validate_relay
 from .transport import Backend
 from .audio import outputs, reinitialize
-from . import driver
+from . import bailian, credentials, driver
 from . import kokoro
-from .speech import save_azure_key
 
 BG = '#F6F7FB'
 CARD = '#FFFFFF'
@@ -174,6 +173,9 @@ class App(ctk.CTk):
             current = self.cfg.kokoro_voice
             if current not in voices.values():
                 voices = {**voices, f'Kokoro 音色 {current}': current}
+        elif self.cfg.engine == 'bailian':
+            voices = bailian.voice_options(self.cfg.bailian_region, self.cfg.bailian_model)
+            current = self.cfg.bailian_voice
         elif self.cfg.engine == 'sapi':
             voices, current = {'Windows 系统默认': None}, None
         else:
@@ -187,6 +189,8 @@ class App(ctk.CTk):
         voice = self.voice_choices[self.voice_var.get()]
         if self.cfg.engine == 'kokoro':
             self.cfg = replace(self.cfg, kokoro_voice=voice)
+        elif self.cfg.engine == 'bailian':
+            self.cfg = replace(self.cfg, bailian_voice=voice)
         elif self.cfg.engine in ('edge', 'azure'):
             self.cfg = replace(self.cfg, voice=voice)
         self.cfg=replace(self.cfg,rate=int(self.rate.get()),device='' if name=='自动选择虚拟麦克风' else name,preview=self.preview_var.get())
@@ -317,37 +321,125 @@ class App(ctk.CTk):
         box.insert('1.0',text);box.configure(state='disabled')
 
     def settings_window(self):
-        win=ctk.CTkToplevel(self);win.title('设置 · CloudMic');win.geometry('530x570');win.resizable(False,False);win.configure(fg_color=BG);win.transient(self)
-        win.grid_columnconfigure(0,weight=1)
-        label(win,text='声音与连接',font=font(22,'bold'),text_color=INK,anchor='w').grid(row=0,column=0,sticky='ew',padx=26,pady=(24,14))
-        label(win,text='语音服务',font=font(12),text_color=MUTED,anchor='w').grid(row=1,column=0,sticky='ew',padx=26)
-        engines={'Kokoro v1.1 · 本地自然语音':'kokoro','仅在线自然语音':'edge','仅本地语音 · 离线':'sapi','Azure Speech · 自备密钥':'azure'}
-        engine=tk.StringVar(value=next(k for k,v in engines.items() if v==self.cfg.engine))
-        ctk.CTkOptionMenu(win,variable=engine,values=list(engines),font=font(12),height=36).grid(row=2,column=0,sticky='ew',padx=26,pady=(6,14))
-        volume=ctk.CTkSlider(win,from_=0,to=100,number_of_steps=100);volume.set(self.cfg.volume*100)
-        label(win,text='音量（0–100%）',font=font(12),text_color=MUTED,anchor='w').grid(row=3,column=0,sticky='ew',padx=26)
-        volume.grid(row=4,column=0,sticky='ew',padx=26,pady=(6,14))
-        label(win,text='HTTPS 中转地址（更改后需重新配对）',font=font(12),text_color=MUTED,anchor='w').grid(row=5,column=0,sticky='ew',padx=26)
-        relay=ctk.CTkEntry(win,height=36,font=font(12));relay.insert(0,self.cfg.relay);relay.grid(row=6,column=0,sticky='ew',padx=26,pady=(6,14))
-        label(win,text='Azure 区域 / 密钥（选填，仅保存在 Windows 凭据管理器）',font=font(11),text_color=MUTED,anchor='w').grid(row=7,column=0,sticky='ew',padx=26)
-        region=ctk.CTkEntry(win,height=34,font=font(12));region.insert(0,self.cfg.azure_region);region.grid(row=8,column=0,sticky='ew',padx=26,pady=(6,7))
-        key=ctk.CTkEntry(win,height=34,font=font(12),show='•',placeholder_text='留空保留已存密钥；输入 - 删除密钥');key.grid(row=9,column=0,sticky='ew',padx=26,pady=(0,10))
-        label(win,text='Kokoro 在电脑本机合成，无需 API 密钥。\n选择在线语音时，文字会发送到对应服务。',font=font(10),text_color=MUTED,justify='left',anchor='w').grid(row=10,column=0,sticky='ew',padx=26,pady=(0,14))
+        win = ctk.CTkToplevel(self)
+        win.title('设置 · CloudMic')
+        win.geometry('530x610')
+        win.resizable(False, False)
+        win.configure(fg_color=BG)
+        win.transient(self)
+        win.grid_columnconfigure(0, weight=1)
+
+        def field_label(parent, text, row):
+            label(parent, text=text, font=font(11), text_color=INK, anchor='w').grid(
+                row=row, column=0, sticky='ew', pady=(0, 4))
+
+        def entry(parent, row, value='', **kwargs):
+            control = ctk.CTkEntry(parent, height=34, font=font(12), **kwargs)
+            if value:
+                control.insert(0, value)
+            control.grid(row=row, column=0, sticky='ew', pady=(0, 10))
+            return control
+
+        form = ctk.CTkFrame(win, fg_color='transparent')
+        form.grid(row=0, column=0, sticky='ew', padx=26, pady=24)
+        form.grid_columnconfigure(0, weight=1)
+        engines = {
+            'Kokoro v1.1 · 本地自然语音': 'kokoro', '仅在线自然语音': 'edge',
+            '仅本地语音 · 离线': 'sapi', 'Azure Speech · 自备密钥': 'azure',
+            '阿里云百炼 · 自备 API Key': 'bailian',
+        }
+        engine = tk.StringVar(value=next(key for key, value in engines.items() if value == self.cfg.engine))
+        field_label(form, '语音服务', 0)
+        engine_menu = ctk.CTkOptionMenu(form, variable=engine, values=list(engines), height=36, font=font(12))
+        engine_menu.grid(row=1, column=0, sticky='ew', pady=(0, 12))
+
+        field_label(form, '音量（0–100%）', 2)
+        volume = ctk.CTkSlider(form, from_=0, to=100, number_of_steps=100)
+        volume.set(self.cfg.volume * 100)
+        volume.grid(row=3, column=0, sticky='ew', pady=(0, 12))
+        field_label(form, 'HTTPS 中转地址（更改后需重新配对）', 4)
+        relay = entry(form, 5, self.cfg.relay)
+
+        azure_form = ctk.CTkFrame(form, fg_color='transparent')
+        azure_form.grid_columnconfigure(0, weight=1)
+        field_label(azure_form, 'Azure 区域', 0)
+        azure_region = entry(azure_form, 1, self.cfg.azure_region)
+        field_label(azure_form, 'Azure Speech 密钥', 2)
+        azure_key = entry(azure_form, 3, show='•', placeholder_text='留空保留已存密钥，输入 - 删除')
+
+        bailian_form = ctk.CTkFrame(form, fg_color='transparent')
+        bailian_form.grid_columnconfigure(0, weight=1)
+        bailian_region = tk.StringVar(value=next(
+            key for key, value in bailian.REGIONS.items() if value == self.cfg.bailian_region))
+        bailian_model = tk.StringVar()
+        field_label(bailian_form, '百炼地域', 0)
+        region_menu = ctk.CTkOptionMenu(bailian_form, variable=bailian_region, values=list(bailian.REGIONS), height=34)
+        region_menu.grid(row=1, column=0, sticky='ew', pady=(0, 10))
+        field_label(bailian_form, '语音模型（音色在主界面选择）', 2)
+        model_menu = ctk.CTkOptionMenu(bailian_form, variable=bailian_model, values=list(bailian.MODELS), height=34)
+        model_menu.grid(row=3, column=0, sticky='ew', pady=(0, 10))
+        field_label(bailian_form, '业务空间 ID（可选，留空使用共享接入点）', 4)
+        workspace = entry(bailian_form, 5, self.cfg.bailian_workspace)
+        field_label(bailian_form, '百炼 API Key', 6)
+        bailian_key = entry(bailian_form, 7, show='•', placeholder_text='留空保留已存密钥，输入 - 删除')
+
+        def refresh_models(selected=None):
+            choices = bailian.model_options(bailian.REGIONS[bailian_region.get()])
+            model_menu.configure(values=list(choices))
+            bailian_model.set(next((key for key, value in choices.items() if value == selected), next(iter(choices))))
+
+        refresh_models(self.cfg.bailian_model)
+        region_menu.configure(command=lambda _: refresh_models(bailian.MODELS.get(bailian_model.get())))
+
+        def show_provider(_=None):
+            azure_form.grid_forget()
+            bailian_form.grid_forget()
+            if engines[engine.get()] == 'azure':
+                azure_form.grid(row=6, column=0, sticky='ew')
+            elif engines[engine.get()] == 'bailian':
+                bailian_form.grid(row=6, column=0, sticky='ew')
+
+        engine_menu.configure(command=show_provider)
+        show_provider()
+        label(form, text='在线语音会将文字发送给所选服务，密钥仅保存在 Windows 凭据管理器。',
+              font=font(10), text_color=MUTED, anchor='w').grid(row=7, column=0, sticky='ew', pady=(4, 12))
+
         def save():
             try:
-                address=validate_relay(relay.get())
-                import re
-                if not re.fullmatch(r'[a-z0-9-]{2,40}',region.get().strip()):raise ValueError('Azure 区域格式无效')
-                if key.get().strip():save_azure_key('' if key.get().strip()=='-' else key.get().strip())
-                changed=address!=self.cfg.relay
-                self.cfg=replace(self.cfg,relay=address,engine=engines[engine.get()],volume=volume.get()/100,azure_region=region.get().strip())
-                self.cfg.save();self.backend.settings=self.cfg
+                address = validate_relay(relay.get())
+                selected_engine = engines[engine.get()]
+                settings = replace(self.cfg, relay=address, engine=selected_engine, volume=volume.get() / 100)
+                if selected_engine == 'azure':
+                    import re
+                    region = azure_region.get().strip()
+                    if not re.fullmatch(r'[a-z0-9-]{2,40}', region):
+                        raise ValueError('Azure 区域格式无效')
+                    settings = replace(settings, azure_region=region)
+                    secret = azure_key.get().strip()
+                    if secret:
+                        credentials.save_key(credentials.AZURE, '' if secret == '-' else secret)
+                elif selected_engine == 'bailian':
+                    region = bailian.REGIONS[bailian_region.get()]
+                    model = bailian.MODELS[bailian_model.get()]
+                    voices = bailian.voice_options(region, model).values()
+                    voice = self.cfg.bailian_voice if self.cfg.bailian_voice in voices else next(iter(voices))
+                    settings = replace(settings, bailian_region=region, bailian_model=model, bailian_voice=voice,
+                                       bailian_workspace=bailian.validate_workspace(workspace.get().strip()))
+                    secret = bailian_key.get().strip()
+                    if secret:
+                        credentials.save_key(credentials.BAILIAN, '' if secret == '-' else secret)
+                changed = address != self.cfg.relay
+                settings.save()
+                self.cfg = self.backend.settings = settings
                 self.refresh_voices()
-                if changed:self.backend.rotate()
+                if changed:
+                    self.backend.rotate()
                 win.destroy()
-            except Exception as exc:messagebox.showerror('无法保存',str(exc),parent=win)
-        button(win,'保存设置',save,True).grid(row=11,column=0,sticky='ew',padx=26)
-        win.after(50,win.grab_set)
+            except Exception as exc:
+                messagebox.showerror('无法保存', str(exc), parent=win)
+
+        button(form, '保存设置', save, True).grid(row=8, column=0, sticky='ew')
+        win.after(50, win.grab_set)
 
     def smoke_report(self):
         import json
