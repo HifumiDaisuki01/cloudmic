@@ -1,6 +1,6 @@
 # Changelog
 
-## 2.3.0
+## 3.0.0
 
 - 百炼新增 Qwen-Audio 3.1 Flash 和 Plus。设置页可按地域、系列、模型和音色选择。
 - 移除 GitHub Actions 自动构建与发布流程。Windows 可以在本地通过 `desktop/build.bat` 打包。

@@ -1,5 +1,7 @@
-# CloudMic 2.2.0 · 阿里云百炼语音
+# CloudMic v3.0
 
-- 在「设置」中启用百炼，选择地域和模型，填入自己的 API Key。
-- 支持 CosyVoice V3 Flash、V3 Plus、V2，以及千问 3 TTS Flash Realtime。主界面的音色菜单随模型更新。
-- 百炼密钥保存在当前用户的 Windows 凭据管理器。仍可使用内置 Kokoro 离线语音。
+- 百炼新增 Qwen-Audio 3.1 Flash 和 Plus。Flash 面向低延迟短句，Plus 侧重音质和表现力。
+- 设置页按地域、系列、模型和音色筛选，切换系列时会保留本次选择。
+- Windows x64 便携包内含 Kokoro 离线模型和 VB-CABLE 安装包。使用百炼时请在应用设置中填写自己的 API Key。
+
+从 ZIP 解压后运行 CloudMic.exe。百炼密钥由 Windows 凭据管理器保存。
