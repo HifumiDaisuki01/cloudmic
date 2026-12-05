@@ -7,6 +7,13 @@ const defaults = ['等一下，我正在打字。','你好，很高兴认识你�
 let phrases = defaults;
 try { const saved = JSON.parse(localStorage.getItem('cloudmic.phrases')); if(Array.isArray(saved)) phrases = saved.filter(x=>typeof x==='string'&&x.length<=200).slice(0,12); } catch {}
 function connection(label, active=false) { $('connection').textContent=label; $('connection').classList.toggle('on',active); online=active; $('send').disabled=!active; $('stop').disabled=!active; document.querySelectorAll('#phrases button').forEach(b=>b.disabled=!active); $('sendHint').textContent=active?'回车发送 · Shift + 回车换行 · 最多 500 字':'电脑离线或连接中，文字不会自动重发'; }
+function resolvePending(label) {
+  for(const el of entries.values()) {
+    if(!['sent','queued','synthesizing','playing'].includes(el.dataset.state))continue;
+    el.dataset.state='failed';
+    el.querySelector('small').textContent=label;
+  }
+}
 function closeSocket() { generation++; clearTimeout(retry); clearInterval(heartbeat); clearTimeout(watchdog); if(socket){socket.onclose=null;socket.close();socket=null;} }
 function saveSession(value) { session=value; try { if(value) sessionStorage.setItem('cloudmic.session',JSON.stringify(value)); else sessionStorage.removeItem('cloudmic.session'); } catch {} }
 function unpair(message='') { closeSocket();saveSession(null);connection('未连接');$('pairPanel').hidden=false;$('composePanel').hidden=true;$('pairError').textContent=message; }
@@ -21,7 +28,10 @@ function connect() {
     if(event.data==='pong'){clearTimeout(watchdog);return;}
     let obj;try{obj=JSON.parse(event.data);}catch{return;}
     if(obj.type==='ready') attempts=0;
-    if(obj.type==='peers') connection(obj.online?'已连接电脑':'电脑端离线',obj.online);
+    if(obj.type==='peers') {
+      if(online&&!obj.online) resolvePending('电脑端离线 · 朗读结果未知');
+      connection(obj.online?'已连接电脑':'电脑端离线',obj.online);
+    }
     if(obj.type==='status'&&entries.has(obj.id)) {
       const el=entries.get(obj.id); el.dataset.state=obj.state;
       el.querySelector('small').textContent=(states[obj.state]||obj.state)+(obj.detail?' · '+obj.detail:'')+(obj.ms>0&&obj.state==='playing'?` · ${obj.ms} ms`: '');
@@ -31,7 +41,7 @@ function connect() {
   socket.onerror=()=>socket?.close();
   socket.onclose=event=>{
     if(g!==generation)return;clearInterval(heartbeat);clearTimeout(watchdog);
-    for(const el of entries.values())if(['sent','queued','synthesizing','playing'].includes(el.dataset.state)){el.dataset.state='failed';el.querySelector('small').textContent='连接中断 · 朗读结果未知，不会自动重发';}
+    resolvePending('连接中断 · 朗读结果未知，不会自动重发');
     if([4001,4003,4000].includes(event.code))return unpair('配对已结束，请重新扫码或输入配对码');
     connection('连接中断 · 正在重连');retry=setTimeout(connect,Math.min(15000,1000*2**Math.min(attempts++,4))+Math.random()*400);
   };

@@ -12,33 +12,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: worker/package-lock.json
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: npm ci
-        working-directory: worker
-      - run: npm test
-        working-directory: worker
-      - run: npx wrangler deploy --dry-run --outdir ../worker-build
-        working-directory: worker
-      - run: pip install aiohttp==3.13.0 websockets==15.0.1
-      - name: Local Durable Objects integration
+      - run: pip install -r relay/requirements.txt websockets==15.0.1
+      - name: Local relay integration
         run: |
-          cd worker
-          npx wrangler dev --port 8787 --ip 127.0.0.1 --local --show-interactive-dev-session=false > /tmp/cloudmic-wrangler.log 2>&1 &
-          cd ..
-          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:8787/health && break || sleep 1; done
+          python relay/server.py --port 8787 --origin http://127.0.0.1:8787 > /tmp/cloudmic-relay.log 2>&1 &
+          for i in $(seq 1 20); do curl -fsS http://127.0.0.1:8787/health && break || sleep 1; done
           python scripts/check_relay.py
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           name: relay-debug
-          path: /tmp/cloudmic-wrangler.log
+          path: /tmp/cloudmic-relay.log
   windows:
     runs-on: windows-latest
     steps:
@@ -53,6 +40,7 @@ jobs:
       - run: python -m pytest -q
       - run: python scripts/collect_licenses.py
       - run: python scripts/fetch_vbcable.py
+      - run: python scripts/fetch_kokoro.py
       - name: Include corresponding LGPL sources
         run: python scripts/fetch_sources.py
       - run: python -m PyInstaller --clean --noconfirm CloudMic.spec
@@ -62,7 +50,7 @@ jobs:
         run: |
           $report = Join-Path $PWD 'windows-smoke.json'
           $process = Start-Process desktop/dist/CloudMic.exe -ArgumentList '--smoke-test', $report -PassThru
-          if (-not $process.WaitForExit(45000)) { $process.Kill(); throw 'EXE startup timeout' }
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'EXE startup timeout' }
           if (-not (Test-Path $report)) { throw 'EXE did not produce smoke-test report' }
           $result = Get-Content $report -Raw | ConvertFrom-Json
           if (-not $result.ok) { throw 'EXE smoke test failed' }

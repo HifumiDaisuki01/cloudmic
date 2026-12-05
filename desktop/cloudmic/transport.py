@@ -8,6 +8,7 @@ import uuid
 from urllib.parse import urlsplit, urlunsplit, urlencode
 import aiohttp
 import websockets
+from websockets.exceptions import ConnectionClosed, InvalidStatus
 from .config import Settings, validate_relay
 from .speech import SpeechQueue, Synthesizer
 
@@ -153,10 +154,10 @@ class Backend:
                             await asyncio.gather(*pending, return_exceptions=True)
                             for task in done: task.result()
                         delay = 1
-                    except websockets.exceptions.InvalidStatus as exc:
+                    except InvalidStatus as exc:
                         if exc.response.status_code in (404, 410): self.room = None
                         self.emit('connection', state='off', message='中转握手失败，正在重试…')
-                    except websockets.ConnectionClosed as exc:
+                    except ConnectionClosed as exc:
                         if exc.code in (4001, 4003): self.room = None
                         self.emit('connection', state='off', message='连接中断，正在重连…')
                     except Exception as exc:

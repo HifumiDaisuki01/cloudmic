@@ -6,7 +6,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
-DEFAULT_RELAY = 'https://cloudmic-next.keran.workers.dev'
+DEFAULT_RELAY = 'https://cm.keran.cc'
+LEGACY_RELAY_HOST = 'cloudmic-next.keran.workers.dev'
 VOICES = {
     '晓晓 · 温柔自然': 'zh-CN-XiaoxiaoNeural',
     '云希 · 清晰青年': 'zh-CN-YunxiNeural',
@@ -28,6 +29,8 @@ def validate_relay(value: str) -> str:
     u = urlsplit(value)
     if u.scheme != 'https' or not u.hostname or u.username or u.password or u.query or u.fragment or u.path:
         raise ValueError('中转地址必须是 HTTPS 根地址，例如 https://cloudmic.example.com')
+    if u.hostname == LEGACY_RELAY_HOST:
+        raise ValueError('旧中转已停用，请使用 https://cm.keran.cc')
     return value
 
 
@@ -35,7 +38,8 @@ def validate_relay(value: str) -> str:
 class Settings:
     relay: str = DEFAULT_RELAY
     voice: str = 'zh-CN-XiaoxiaoNeural'
-    engine: str = 'auto'
+    engine: str = 'kokoro'
+    kokoro_voice: int = 3
     rate: int = 0
     volume: float = 0.85
     device: str = ''
@@ -49,9 +53,15 @@ class Settings:
         try:
             obj = json.loads((data_dir() / 'settings.json').read_text('utf-8'))
             obj = {k: v for k, v in obj.items() if k in cls.__dataclass_fields__}
+            if isinstance(obj.get('relay'), str) and urlsplit(obj['relay'].strip()).hostname == LEGACY_RELAY_HOST:
+                obj['relay'] = DEFAULT_RELAY
+            if obj.get('engine') == 'auto':
+                obj['engine'] = 'kokoro'
+            if type(obj.get('kokoro_voice')) is not int or not 0 <= obj['kokoro_voice'] <= 102:
+                obj.pop('kokoro_voice', None)
             s = cls(**obj)
             validate_relay(s.relay)
-            if s.voice not in VOICES.values() or s.engine not in ('auto', 'edge', 'sapi', 'azure'):
+            if s.voice not in VOICES.values() or s.engine not in ('kokoro', 'edge', 'sapi', 'azure'):
                 raise ValueError('Invalid settings')
             return cls(**{**asdict(s), 'rate': max(-50, min(50, int(s.rate))), 'volume': max(0.0, min(1.0, float(s.volume)))})
         except (OSError, ValueError, TypeError):

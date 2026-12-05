@@ -1,16 +1,5 @@
-# CloudMic 2.0.1 · 内置虚拟麦克风，首次自动配置
+# CloudMic 2.1.0 · Kokoro 离线语音
 
-在完全重置的下一代 2.0 基础上，补齐首次使用流程：
-
-- EXE 内置官方 VB-CABLE Pack45 完整包，新增约 1.3 MB，无需用户下载。
-- 未发现 CABLE Input 时自动运行官方静默安装器，不弹应用内确认。
-- 使用标准 Windows UAC 提权；普通权限用户可能仍需点击一次“是”。不会绕过 UAC 或擅自重启。
-- 安装后自动重新检测并选中虚拟麦；需要重启时显示提示，并避免同一次开机反复安装。
-- 保留 VB-Audio / Vincent Burel 来源、donationware 声明、官网捐助入口与原始许可。
-- 18 项桌面回归测试，包含完整包校验、解压、UAC 取消、安装退出码、超时与重启标记。Windows 打包检查验证内置安装包，但不在构建机安装驱动。
-
-下载 ZIP 解压运行 CloudMic.exe。已有驱动会跳过安装；取消/失败可在窗口底部重试。游戏麦克风仍需选择 CABLE Output。
-
-VB-CABLE 是独立第三方 donationware，欢迎支持作者：https://vb-audio.com/Cable/ 。标准包按当前官网条件随应用分发，A+B/C+D 不包含。特殊企业/机构场景请遵循原作者额外许可条件。
-
-与 2.0 的 Workers 中转协议兼容，云端服务无需更换。旧 Releases 保留。真实驱动安装和游戏输入仍需目标 Windows 设备验收；附带的启动截图/JSON 报告不代表物理音频验收。
+- 默认使用随包提供的 Kokoro v1.1 INT8。Windows 无需语音服务账户或密钥，模型在本机合成中英混读。
+- 手机配对页迁至 https://cm.keran.cc/。旧官方中转地址会自动迁移，升级后请重新扫码。
+- 保留 VB-CABLE 配置、Windows 本地语音、Edge TTS 和 Azure Speech。

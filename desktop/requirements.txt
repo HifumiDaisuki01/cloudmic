@@ -7,3 +7,6 @@ qrcode==8.2
 Pillow==11.3.0
 pystray==0.19.5
 pywin32==311; sys_platform == 'win32'
+aiohttp==3.14.5
+sherpa-onnx==1.13.5
+numpy==2.4.6

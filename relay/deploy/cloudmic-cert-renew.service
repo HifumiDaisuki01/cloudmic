@@ -1,0 +1,7 @@
+[Unit]
+Description=Renew the CloudMic TLS certificate
+ConditionPathExists=/www/wwwroot/cm/public/index.html
+
+[Service]
+Type=oneshot
+ExecStart=/www/wwwroot/cm/.certbot/bin/certbot renew --non-interactive --cert-name cm.keran.cc --config-dir /etc/cloudmic-tls --work-dir /www/wwwroot/cm/cert-work --logs-dir /www/wwwroot/cm/cert-logs --deploy-hook "/www/server/nginx/sbin/nginx -t && /www/server/nginx/sbin/nginx -s reload"

@@ -9,5 +9,7 @@ if errorlevel 1 exit /b 1
 if errorlevel 1 exit /b 1
 .venv\Scripts\python ..\scripts\fetch_vbcable.py
 if errorlevel 1 exit /b 1
+.venv\Scripts\python ..\scripts\fetch_kokoro.py
+if errorlevel 1 exit /b 1
 .venv\Scripts\python -m PyInstaller --clean --noconfirm CloudMic.spec
 pause

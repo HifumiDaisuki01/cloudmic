@@ -50,3 +50,13 @@ When the required device is absent, CloudMic launches the official installer
 with `-i -h`, using standard Windows elevation. UAC, driver-signature policy,
 and the Windows security model remain in force; the application never performs
 an automatic reboot. Driver installation is disabled in CI smoke tests.
+
+## Kokoro offline synthesis
+
+The Windows build includes the official sherpa-onnx Kokoro v1.1 Chinese/English
+INT8 model package. Its model license and bundled notices are distributed with
+the application. sherpa-onnx and NumPy license notices are included in the
+portable release's license directory.
+
+- https://github.com/k2-fsa/sherpa-onnx
+- https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh

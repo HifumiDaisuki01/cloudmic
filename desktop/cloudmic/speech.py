@@ -12,6 +12,7 @@ from typing import Callable
 import aiohttp
 import edge_tts
 from .config import Settings
+from .kokoro import Kokoro
 
 MAX_TEXT = 500
 MAX_QUEUE = 8
@@ -86,14 +87,18 @@ class Synthesizer:
         self.cache = OrderedDict()
         self.cache_bytes = 0
         self.semaphore = asyncio.Semaphore(2)
+        self.kokoro = Kokoro()
 
     async def synthesize(self, text: str, cfg: Settings, cancel: threading.Event):
-        key = (text, cfg.engine, cfg.voice, cfg.rate, cfg.azure_region)
+        key = (text, cfg.engine, cfg.voice, cfg.kokoro_voice, cfg.rate, cfg.azure_region)
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
         async with self.semaphore:
-            if cfg.engine == 'sapi':
+            if cfg.engine == 'kokoro':
+                audio = await asyncio.to_thread(self.kokoro.synthesize, text, cfg.kokoro_voice, cfg.rate, cancel)
+                result = (audio, 'Kokoro 本地语音')
+            elif cfg.engine == 'sapi':
                 result = (await asyncio.to_thread(sapi_bytes, text, cfg.rate, cancel), '本地语音')
             elif cfg.engine == 'azure':
                 from xml.sax.saxutils import escape
