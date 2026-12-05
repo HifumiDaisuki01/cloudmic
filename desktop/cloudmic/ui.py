@@ -14,7 +14,7 @@ import qrcode
 from . import __version__
 from .branding import make_mark
 from .config import DEFAULT_RELAY, Settings, VOICES, validate_relay
-from .transport import Backend
+from .transport import Backend, relay_tls_context
 from .audio import outputs, reinitialize
 from . import bailian, credentials, driver
 from . import offline
@@ -559,9 +559,10 @@ class App(ctk.CTk):
 
         model_ok = can_synthesize('kokoro', 3)
         matcha_ok = can_synthesize('matcha', 0)
-        report.write_text(json.dumps({'ok':self.winfo_width()>=860 and bundled and model_ok and matcha_ok and driver.install_api_available() and self.speech_status.winfo_rooty()+self.speech_status.winfo_height()<self.winfo_rooty()+self.winfo_height(), 'version':__version__,
+        tls_ok = relay_tls_context().cert_store_stats()['x509_ca'] > 0
+        report.write_text(json.dumps({'ok':self.winfo_width()>=860 and bundled and model_ok and matcha_ok and tls_ok and driver.install_api_available() and self.speech_status.winfo_rooty()+self.speech_status.winfo_height()<self.winfo_rooty()+self.winfo_height(), 'version':__version__,
             'width':self.winfo_width(),'height':self.winfo_height(),'screen':[self.winfo_screenwidth(),self.winfo_screenheight()], 'audio_devices':len(outputs()),
-            'bundled_driver_verified':bundled,'kokoro_sample_decoded':model_ok,'matcha_sample_decoded':matcha_ok,'elevation_api_available':driver.install_api_available(),'driver_installation_executed':False,
+            'bundled_driver_verified':bundled,'kokoro_sample_decoded':model_ok,'matcha_sample_decoded':matcha_ok,'relay_ca_loaded':tls_ok,'elevation_api_available':driver.install_api_available(),'driver_installation_executed':False,
             'ui':'packaged application startup and embedded driver extraction; no physical audio playback tested'},ensure_ascii=False),encoding='utf-8')
         self.quit_app()
 

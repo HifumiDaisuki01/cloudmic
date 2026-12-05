@@ -96,3 +96,17 @@ async def test_relay_retries_using_proxy_after_direct_timeout(monkeypatch):
     assert any('改用系统代理' in event.get('message', '') for event in events)
     assert next(i for i, event in enumerate(events) if event['type'] == 'room') > next(
         i for i, event in enumerate(events) if event.get('state') == 'on')
+
+
+def test_tls_diagnostic_distinguishes_host_and_trust_errors():
+    import ssl
+    from cloudmic.transport import describe_failure, relay_tls_context
+
+    context = relay_tls_context()
+    assert context.check_hostname and context.verify_mode == ssl.CERT_REQUIRED
+    assert context.cert_store_stats()['x509_ca'] > 0
+    mismatch = ssl.SSLCertVerificationError(1, 'verification failed')
+    mismatch.verify_code = 62
+    assert '域名不匹配' in describe_failure(mismatch)
+    mismatch.verify_code = 20
+    assert '签发机构' in describe_failure(mismatch)

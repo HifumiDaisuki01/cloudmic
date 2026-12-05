@@ -11,6 +11,7 @@ import uuid
 from urllib.request import getproxies, proxy_bypass
 from urllib.parse import urlsplit, urlunsplit, urlencode
 import aiohttp
+import certifi
 import websockets
 from websockets.exceptions import ConnectionClosed, InvalidHandshake, InvalidStatus
 from .config import Settings, validate_relay
@@ -26,11 +27,31 @@ def relay_has_proxy(relay):
         {'https', 'http', 'wss', 'ws', 'socks', 'all'}.intersection(getproxies()))
 
 
+def relay_tls_context():
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    return context
+
+
 def describe_failure(exc):
     if isinstance(exc, TimeoutError):
         return '请求超时'
+    if isinstance(exc, aiohttp.ClientConnectorCertificateError):
+        exc = exc.certificate_error
+    if isinstance(exc, ssl.SSLCertVerificationError):
+        code = exc.verify_code
+        reason = {
+            9: '证书尚未生效，请检查系统时间',
+            10: '证书已过期，请检查系统时间',
+            18: '收到自签名证书，请检查代理',
+            19: '证书链含不受信任的证书，请检查代理',
+            20: '找不到可信的证书签发机构',
+            21: '证书链未能连接到可信根证书',
+            62: '站点证书与中转域名不匹配，请检查中转地址或代理',
+        }.get(code, '证书未通过校验')
+        return f'HTTPS 校验失败（{code}）：{reason}'
     if isinstance(exc, (aiohttp.ClientSSLError, ssl.SSLError)):
-        return 'HTTPS 证书校验失败，请检查系统时间和代理设置'
+        return 'HTTPS 握手失败'
     if isinstance(exc, (aiohttp.ClientConnectorDNSError, socket.gaierror)):
         return '无法解析中转域名'
     if isinstance(exc, InvalidStatus):
@@ -177,9 +198,10 @@ class Backend:
         speech_task = asyncio.create_task(self.speaker.run())
         timeout = aiohttp.ClientTimeout(total=8, sock_connect=5)
         try:
+            tls = relay_tls_context()
             async with (
-                aiohttp.ClientSession(timeout=timeout, trust_env=False) as direct,
-                aiohttp.ClientSession(timeout=timeout, trust_env=True) as system_proxy,
+                aiohttp.ClientSession(timeout=timeout, trust_env=False, connector=aiohttp.TCPConnector(ssl=tls)) as direct,
+                aiohttp.ClientSession(timeout=timeout, trust_env=True, connector=aiohttp.TCPConnector(ssl=tls)) as system_proxy,
             ):
                 delay = 1
                 use_proxy = False
@@ -205,7 +227,7 @@ class Backend:
                         u = urlsplit(self.room['relay'])
                         url = urlunsplit(('wss', u.netloc, '/ws', urlencode({'room': self.room['code']}), ''))
                         self.emit('connection', state='wait', message='已申请配对码，正在连接中转…')
-                        async with websockets.connect(url, proxy=True if use_proxy else None, open_timeout=8,
+                        async with websockets.connect(url, ssl=tls, proxy=True if use_proxy else None, open_timeout=8,
                                                       ping_interval=20, ping_timeout=15,
                                                       close_timeout=3, max_size=8192) as ws:
                             self.ws = ws

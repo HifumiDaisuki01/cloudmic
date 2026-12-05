@@ -1,6 +1,7 @@
 """Audio output is deliberately blocking and only called on a worker thread."""
 from __future__ import annotations
 import threading
+import numpy as np
 from dataclasses import dataclass
 import miniaudio
 import sounddevice as sd
@@ -44,31 +45,63 @@ def choose_output(name: str, preview: bool):
     return match
 
 
+def output_format(device, source_rate):
+    for rate in dict.fromkeys((source_rate, device.samplerate)):
+        for channels in (1, 2):
+            try:
+                sd.check_output_settings(device=device.index, channels=channels, dtype='float32', samplerate=rate)
+                return rate, channels
+            except sd.PortAudioError:
+                continue
+    raise RuntimeError('所选设备无法打开兼容的音频格式，请切换输出设备')
+
+
+def decode_for_output(data, device, volume):
+    if data[:4] == b'RIFF' and data[8:12] == b'WAVE':
+        source_rate = miniaudio.wav_get_info(data).sample_rate
+    else:
+        source_rate = miniaudio.mp3_get_info(data).sample_rate
+    rate, channels = output_format(device, source_rate)
+    decoded = miniaudio.decode(data, output_format=miniaudio.SampleFormat.FLOAT32,
+                               nchannels=channels, sample_rate=rate)
+    samples = np.asarray(decoded.samples, dtype=np.float32)
+    if volume != 1.0:
+        samples = np.clip(samples * volume, -1.0, 1.0)
+    return samples.tobytes(), rate, channels
+
+
 def _play_audio(data: bytes, device_name: str, preview: bool, volume: float, cancel: threading.Event, started=None):
     device = choose_output(device_name, preview)
-    # Resample to the actual endpoint format. No numpy or external ffmpeg needed.
-    channels = 1
-    try: sd.check_output_settings(device=device.index, channels=1, dtype='int16', samplerate=device.samplerate)
-    except sd.PortAudioError:
-        channels = 2
-        sd.check_output_settings(device=device.index, channels=2, dtype='int16', samplerate=device.samplerate)
-    decoded = miniaudio.decode(data, output_format=miniaudio.SampleFormat.SIGNED16,
-                               nchannels=channels, sample_rate=device.samplerate)
-    samples = decoded.samples
-    if volume != 1.0:
-        for i, sample in enumerate(samples):
-            samples[i] = max(-32768, min(32767, int(sample * volume)))
-    chunk = max(1, device.samplerate // 50) * channels  # 20 ms; cancellation stays responsive.
+    data, rate, channels = decode_for_output(data, device, volume)
     if cancel.is_set():
         return
-    with sd.RawOutputStream(device=device.index, samplerate=device.samplerate,
-                            channels=channels, dtype='int16', latency='low') as stream:
-        if started: started()
-        for start in range(0, len(samples), chunk):
+    pcm = memoryview(data)
+    position = 0
+    finished = threading.Event()
+    underflow = False
+
+    def feed(output, frames, time_info, status):
+        nonlocal position, underflow
+        # PortAudio can report an empty buffer while starting the stream.
+        if status.output_underflow and position:
+            underflow = True
+        count = min(len(output), len(pcm) - position)
+        output[:count] = pcm[position:position + count]
+        output[count:] = bytes(len(output) - count)
+        position += count
+        if position == len(pcm):
+            raise sd.CallbackStop
+
+    with sd.RawOutputStream(device=device.index, samplerate=rate, channels=channels, dtype='float32',
+                            latency='high', callback=feed, finished_callback=finished.set) as stream:
+        if started:
+            started()
+        while not finished.wait(0.02):
             if cancel.is_set():
                 stream.abort()
                 return
-            stream.write(samples[start:start + chunk].tobytes())
+    if underflow:
+        raise RuntimeError('音频输出缓冲不足，声音可能断续')
 
 
 def play_audio(*args):
