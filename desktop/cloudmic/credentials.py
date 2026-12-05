@@ -28,7 +28,7 @@ def save_key(target, value):
         if value:
             win32cred.CredWrite({
                 'Type': win32cred.CRED_TYPE_GENERIC, 'TargetName': target,
-                'UserName': 'CloudMic', 'CredentialBlob': value.encode('utf-16-le'),
+                'UserName': 'CloudMic', 'CredentialBlob': value,
                 'Persist': win32cred.CRED_PERSIST_LOCAL_MACHINE,
             }, 0)
         else:
