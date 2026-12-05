@@ -31,15 +31,21 @@ def text_frame(obj):
 
 
 @pytest.mark.asyncio
-async def test_cosyvoice_waits_for_task_and_collects_binary_audio():
+@pytest.mark.parametrize('model,voice', [
+    (bailian.DEFAULT_MODEL, bailian.DEFAULT_VOICE),
+    (bailian.AUDIO_FLASH, 'longanhuan_v3.1'),
+    (bailian.AUDIO_PLUS, 'xunanchuan_v3.1'),
+])
+async def test_duplex_speech_waits_for_task_and_collects_binary_audio(model, voice):
     socket = Socket(text_frame({'header': {'event': 'task-started'}}),
                     WSMessage(WSMsgType.BINARY, b'mp3 audio', ''),
                     text_frame({'header': {'event': 'task-finished'}}))
-    audio = await bailian.cosyvoice(socket, bailian.DEFAULT_MODEL, 'longanyang',
-                                    '去 B 点。', 1.25, threading.Event())
+    audio = await bailian.duplex_speech(socket, model, voice, '去 B 点。', 1.25, threading.Event())
     assert audio == b'mp3 audio'
     assert [obj['header']['action'] for obj in socket.sent] == ['run-task', 'continue-task', 'finish-task']
     assert len({obj['header']['task_id'] for obj in socket.sent}) == 1
+    assert socket.sent[0]['payload']['model'] == model
+    assert socket.sent[0]['payload']['parameters']['voice'] == voice
     assert socket.sent[0]['payload']['parameters']['rate'] == 1.25
     assert socket.sent[1]['payload']['input']['text'] == '去 B 点。'
 
@@ -99,3 +105,13 @@ def test_settings_keep_bailian_preferences_without_credentials(tmp_path, monkeyp
         'wss://llm-test.cn-beijing.maas.aliyuncs.com/')
     with pytest.raises(ValueError):
         bailian.endpoint('cn-beijing', 'workspace.attacker.example', bailian.DEFAULT_MODEL)
+
+
+def test_qwen_audio_model_and_voice_catalog_matches_region():
+    assert tuple(bailian.model_options('ap-southeast-1', 'Qwen-Audio 3.1').values()) == (
+        bailian.AUDIO_FLASH, bailian.AUDIO_PLUS,
+    )
+    assert 'cosyvoice-v2' not in bailian.model_options('ap-southeast-1', 'CosyVoice').values()
+    assert 'anmingyuan_v3.1' in bailian.voice_options('cn-beijing', bailian.AUDIO_FLASH).values()
+    assert 'anmingyuan_v3.1' not in bailian.voice_options('ap-southeast-1', bailian.AUDIO_FLASH).values()
+    assert 'anmingyuan_v3.1' not in bailian.voice_options('cn-beijing', bailian.AUDIO_PLUS).values()

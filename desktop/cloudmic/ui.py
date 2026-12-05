@@ -131,7 +131,8 @@ class App(ctk.CTk):
         right.grid_columnconfigure(0,weight=1)
         label(right,text='你的声音，由你选择。',text_color=INK,font=font(21,'bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=24,pady=(24,0))
         label(right,text='选好音色和输出设备，就可以开始交流。',text_color=MUTED,font=font(11),anchor='w').grid(row=1,column=0,sticky='ew',padx=24,pady=(3,16))
-        label(right,text='音色',text_color=MUTED,font=font(11),anchor='w').grid(row=2,column=0,sticky='ew',padx=24)
+        self.voice_label = label(right, text='音色', text_color=MUTED, font=font(11), anchor='w')
+        self.voice_label.grid(row=2, column=0, sticky='ew', padx=24)
         self.voice_var = tk.StringVar()
         self.voice = ctk.CTkOptionMenu(right,variable=self.voice_var,values=list(VOICES),command=lambda _:self.apply(),height=36,font=font(12),dropdown_font=font(12),fg_color='#F0F2FF',button_color='#E4E8FF',button_hover_color='#D8DFFF',text_color=INK)
         self.voice.grid(row=3,column=0,sticky='ew',padx=24,pady=(6,12))
@@ -180,6 +181,11 @@ class App(ctk.CTk):
             voices, current = {'Windows 系统默认': None}, None
         else:
             voices, current = VOICES, self.cfg.voice
+        caption = '音色'
+        if self.cfg.engine == 'bailian':
+            model_name = next(name for name, model in bailian.MODELS.items() if model == self.cfg.bailian_model)
+            caption = f'音色 · {model_name}'
+        self.voice_label.configure(text=caption)
         self.voice_choices = voices
         self.voice.configure(values=list(voices))
         self.voice_var.set(next((key for key, value in voices.items() if value == current), next(iter(voices))))
@@ -323,86 +329,139 @@ class App(ctk.CTk):
     def settings_window(self):
         win = ctk.CTkToplevel(self)
         win.title('设置 · CloudMic')
-        win.geometry('530x610')
-        win.resizable(False, False)
+        win.geometry('600x640')
+        win.minsize(520, 420)
         win.configure(fg_color=BG)
         win.transient(self)
         win.grid_columnconfigure(0, weight=1)
+        win.grid_rowconfigure(1, weight=1)
 
-        def field_label(parent, text, row):
+        label(win, text='设置', font=font(22, 'bold'), text_color=INK, anchor='w').grid(
+            row=0, column=0, sticky='ew', padx=24, pady=(18, 10))
+        form = ctk.CTkScrollableFrame(win, fg_color=CARD, corner_radius=14)
+        form.grid(row=1, column=0, sticky='nsew', padx=20)
+        form.grid_columnconfigure(0, weight=1)
+
+        def field_label(parent, text, row, column=0):
             label(parent, text=text, font=font(11), text_color=INK, anchor='w').grid(
-                row=row, column=0, sticky='ew', pady=(0, 4))
+                row=row, column=column, sticky='ew', padx=10, pady=(6, 3))
 
-        def entry(parent, row, value='', **kwargs):
+        def entry(parent, row, value='', column=0, **kwargs):
             control = ctk.CTkEntry(parent, height=34, font=font(12), **kwargs)
             if value:
                 control.insert(0, value)
-            control.grid(row=row, column=0, sticky='ew', pady=(0, 10))
+            control.grid(row=row, column=column, sticky='ew', padx=10, pady=(0, 7))
             return control
 
-        form = ctk.CTkFrame(win, fg_color='transparent')
-        form.grid(row=0, column=0, sticky='ew', padx=26, pady=24)
-        form.grid_columnconfigure(0, weight=1)
+        def menu(parent, row, variable, values, column=0, command=None):
+            control = ctk.CTkOptionMenu(
+                parent, variable=variable, values=list(values), command=command, height=34,
+                font=font(12), dropdown_font=font(12), fg_color='#F0F2FF',
+                button_color='#E4E8FF', button_hover_color='#D8DFFF', text_color=INK)
+            control.grid(row=row, column=column, sticky='ew', padx=10, pady=(0, 7))
+            return control
+
         engines = {
-            'Kokoro v1.1 · 本地自然语音': 'kokoro', '仅在线自然语音': 'edge',
-            '仅本地语音 · 离线': 'sapi', 'Azure Speech · 自备密钥': 'azure',
-            '阿里云百炼 · 自备 API Key': 'bailian',
+            'Kokoro v1.1 · 本地自然语音': 'kokoro', '阿里云百炼 · 自备 API Key': 'bailian',
+            'Azure Speech · 自备密钥': 'azure', '仅在线自然语音': 'edge', '仅本地语音 · 离线': 'sapi',
         }
         engine = tk.StringVar(value=next(key for key, value in engines.items() if value == self.cfg.engine))
         field_label(form, '语音服务', 0)
-        engine_menu = ctk.CTkOptionMenu(form, variable=engine, values=list(engines), height=36, font=font(12))
-        engine_menu.grid(row=1, column=0, sticky='ew', pady=(0, 12))
+        engine_menu = menu(form, 1, engine, engines)
 
-        field_label(form, '音量（0–100%）', 2)
-        volume = ctk.CTkSlider(form, from_=0, to=100, number_of_steps=100)
-        volume.set(self.cfg.volume * 100)
-        volume.grid(row=3, column=0, sticky='ew', pady=(0, 12))
-        field_label(form, 'HTTPS 中转地址（更改后需重新配对）', 4)
-        relay = entry(form, 5, self.cfg.relay)
-
-        azure_form = ctk.CTkFrame(form, fg_color='transparent')
+        azure_form = ctk.CTkFrame(form, fg_color=BG)
         azure_form.grid_columnconfigure(0, weight=1)
         field_label(azure_form, 'Azure 区域', 0)
         azure_region = entry(azure_form, 1, self.cfg.azure_region)
         field_label(azure_form, 'Azure Speech 密钥', 2)
         azure_key = entry(azure_form, 3, show='•', placeholder_text='留空保留已存密钥，输入 - 删除')
 
-        bailian_form = ctk.CTkFrame(form, fg_color='transparent')
-        bailian_form.grid_columnconfigure(0, weight=1)
+        bailian_form = ctk.CTkFrame(form, fg_color=BG, corner_radius=12)
+        bailian_form.grid_columnconfigure((0, 1), weight=1, uniform='bailian_fields')
         bailian_region = tk.StringVar(value=next(
             key for key, value in bailian.REGIONS.items() if value == self.cfg.bailian_region))
+        bailian_group = tk.StringVar(value=next(
+            name for name, models in bailian.MODEL_GROUPS.items() if self.cfg.bailian_model in models))
         bailian_model = tk.StringVar()
-        field_label(bailian_form, '百炼地域', 0)
-        region_menu = ctk.CTkOptionMenu(bailian_form, variable=bailian_region, values=list(bailian.REGIONS), height=34)
-        region_menu.grid(row=1, column=0, sticky='ew', pady=(0, 10))
-        field_label(bailian_form, '语音模型（音色在主界面选择）', 2)
-        model_menu = ctk.CTkOptionMenu(bailian_form, variable=bailian_model, values=list(bailian.MODELS), height=34)
-        model_menu.grid(row=3, column=0, sticky='ew', pady=(0, 10))
-        field_label(bailian_form, '业务空间 ID（可选，留空使用共享接入点）', 4)
-        workspace = entry(bailian_form, 5, self.cfg.bailian_workspace)
-        field_label(bailian_form, '百炼 API Key', 6)
-        bailian_key = entry(bailian_form, 7, show='•', placeholder_text='留空保留已存密钥，输入 - 删除')
+        bailian_voice = tk.StringVar()
+        field_label(bailian_form, '地域', 0)
+        region_menu = menu(bailian_form, 1, bailian_region, bailian.REGIONS)
+        field_label(bailian_form, '模型系列', 2)
+        groups = ctk.CTkSegmentedButton(
+            bailian_form, variable=bailian_group, values=list(bailian.MODEL_GROUPS), height=34,
+            font=font(12), fg_color='#E8EBF4', selected_color='#CCD8FF', selected_hover_color='#BECDFC',
+            unselected_color='#E8EBF4', unselected_hover_color='#DDE4FF', text_color=INK)
+        groups.grid(row=3, column=0, columnspan=2, sticky='ew', padx=10, pady=(0, 7))
+        field_label(bailian_form, '合成模型', 4)
+        field_label(bailian_form, '音色', 4, column=1)
+        model_menu = menu(bailian_form, 5, bailian_model, ())
+        voice_menu = menu(bailian_form, 5, bailian_voice, (), column=1)
+        model_help = label(bailian_form, text='', anchor='w', justify='left', wraplength=430,
+                           font=font(11), text_color=MUTED)
+        model_help.grid(row=6, column=0, columnspan=2, sticky='ew', padx=10, pady=(0, 6))
+        field_label(bailian_form, 'API Key', 7)
+        field_label(bailian_form, '业务空间 ID（可选）', 7, column=1)
+        bailian_key = entry(bailian_form, 8, show='•', placeholder_text='留空保留，输入 - 删除')
+        workspace = entry(bailian_form, 8, self.cfg.bailian_workspace, column=1,
+                          placeholder_text='留空使用共享接入点')
 
-        def refresh_models(selected=None):
-            choices = bailian.model_options(bailian.REGIONS[bailian_region.get()])
+        selected_models = {bailian_group.get(): self.cfg.bailian_model}
+        selected_voices = {self.cfg.bailian_model: self.cfg.bailian_voice}
+        voice_choices = {}
+
+        def selected_region():
+            return bailian.REGIONS[bailian_region.get()]
+
+        def refresh_voices():
+            nonlocal voice_choices
+            model = bailian.MODELS[bailian_model.get()]
+            voice_choices = bailian.voice_options(selected_region(), model)
+            preferred = selected_voices.get(model)
+            voice_menu.configure(values=list(voice_choices))
+            bailian_voice.set(next((name for name, voice in voice_choices.items() if voice == preferred),
+                                   next(iter(voice_choices))))
+            model_help.configure(text=bailian.MODEL_DETAILS[model])
+
+        def refresh_models(_=None):
+            group = bailian_group.get()
+            choices = bailian.model_options(selected_region(), group)
+            preferred = selected_models.get(group)
             model_menu.configure(values=list(choices))
-            bailian_model.set(next((key for key, value in choices.items() if value == selected), next(iter(choices))))
+            bailian_model.set(next((name for name, model in choices.items() if model == preferred),
+                                   next(iter(choices))))
+            refresh_voices()
 
-        refresh_models(self.cfg.bailian_model)
-        region_menu.configure(command=lambda _: refresh_models(bailian.MODELS.get(bailian_model.get())))
+        def select_model(name):
+            selected_models[bailian_group.get()] = bailian.MODELS[name]
+            refresh_voices()
+
+        def select_voice(name):
+            selected_voices[bailian.MODELS[bailian_model.get()]] = voice_choices[name]
+
+        refresh_models()
+        region_menu.configure(command=refresh_models)
+        groups.configure(command=refresh_models)
+        model_menu.configure(command=select_model)
+        voice_menu.configure(command=select_voice)
 
         def show_provider(_=None):
             azure_form.grid_forget()
             bailian_form.grid_forget()
-            if engines[engine.get()] == 'azure':
-                azure_form.grid(row=6, column=0, sticky='ew')
-            elif engines[engine.get()] == 'bailian':
-                bailian_form.grid(row=6, column=0, sticky='ew')
+            selected = engines[engine.get()]
+            if selected == 'azure':
+                azure_form.grid(row=2, column=0, sticky='ew', padx=8, pady=(3, 9))
+            elif selected == 'bailian':
+                bailian_form.grid(row=2, column=0, sticky='ew', padx=8, pady=(3, 9))
 
         engine_menu.configure(command=show_provider)
         show_provider()
-        label(form, text='在线语音会将文字发送给所选服务，密钥仅保存在 Windows 凭据管理器。',
-              font=font(10), text_color=MUTED, anchor='w').grid(row=7, column=0, sticky='ew', pady=(4, 12))
+
+        field_label(form, '音量（0–100%）', 3)
+        volume = ctk.CTkSlider(form, from_=0, to=100, number_of_steps=100)
+        volume.set(self.cfg.volume * 100)
+        volume.grid(row=4, column=0, sticky='ew', padx=10, pady=(0, 8))
+        field_label(form, 'HTTPS 中转地址（更改后需重新配对）', 5)
+        relay = entry(form, 6, self.cfg.relay)
 
         def save():
             try:
@@ -419,11 +478,9 @@ class App(ctk.CTk):
                     if secret:
                         credentials.save_key(credentials.AZURE, '' if secret == '-' else secret)
                 elif selected_engine == 'bailian':
-                    region = bailian.REGIONS[bailian_region.get()]
-                    model = bailian.MODELS[bailian_model.get()]
-                    voices = bailian.voice_options(region, model).values()
-                    voice = self.cfg.bailian_voice if self.cfg.bailian_voice in voices else next(iter(voices))
-                    settings = replace(settings, bailian_region=region, bailian_model=model, bailian_voice=voice,
+                    settings = replace(settings, bailian_region=selected_region(),
+                                       bailian_model=bailian.MODELS[bailian_model.get()],
+                                       bailian_voice=voice_choices[bailian_voice.get()],
                                        bailian_workspace=bailian.validate_workspace(workspace.get().strip()))
                     secret = bailian_key.get().strip()
                     if secret:
@@ -438,7 +495,10 @@ class App(ctk.CTk):
             except Exception as exc:
                 messagebox.showerror('无法保存', str(exc), parent=win)
 
-        button(form, '保存设置', save, True).grid(row=8, column=0, sticky='ew')
+        footer = ctk.CTkFrame(win, fg_color='transparent')
+        footer.grid(row=2, column=0, sticky='ew', padx=24, pady=12)
+        button(footer, '保存设置', save, True).pack(side='right')
+        button(footer, '取消', win.destroy, width=70).pack(side='right', padx=(0, 8))
         win.after(50, win.grab_set)
 
     def smoke_report(self):

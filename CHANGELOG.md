@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.3.0
+
+- 百炼新增 Qwen-Audio 3.1 Flash 和 Plus。设置页可按地域、系列、模型和音色选择。
+- 移除 GitHub Actions 自动构建与发布流程。Windows 可以在本地通过 `desktop/build.bat` 打包。
+
 ## 2.2.0
 
 - 新增阿里云百炼，支持多种 CosyVoice 和千问实时语音合成模型，音色按模型自动筛选。

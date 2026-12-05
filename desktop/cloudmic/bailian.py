@@ -15,25 +15,54 @@ import aiohttp
 REGIONS = {'华北 2 · 北京': 'cn-beijing', '新加坡': 'ap-southeast-1'}
 SHARED_HOSTS = {'cn-beijing': 'dashscope.aliyuncs.com', 'ap-southeast-1': 'dashscope-intl.aliyuncs.com'}
 QWEN = 'qwen3-tts-flash-realtime'
+AUDIO_FLASH = 'qwen-audio-3.1-tts-flash'
+AUDIO_PLUS = 'qwen-audio-3.1-tts-plus'
 DEFAULT_MODEL = 'cosyvoice-v3-flash'
 DEFAULT_VOICE = 'longanyang'
 MODELS = {
+    'Qwen-Audio 3.1 Flash': AUDIO_FLASH,
+    'Qwen-Audio 3.1 Plus': AUDIO_PLUS,
     'CosyVoice V3 Flash': DEFAULT_MODEL,
     'CosyVoice V3 Plus': 'cosyvoice-v3-plus',
     'CosyVoice V2': 'cosyvoice-v2',
     '千问 3 TTS Flash Realtime': QWEN,
+}
+MODEL_GROUPS = {
+    'Qwen-Audio 3.1': (AUDIO_FLASH, AUDIO_PLUS),
+    'CosyVoice': (DEFAULT_MODEL, 'cosyvoice-v3-plus', 'cosyvoice-v2'),
+    '千问 3': (QWEN,),
+}
+MODEL_DETAILS = {
+    AUDIO_FLASH: '低延迟流式合成，适合游戏短句和实时对话。',
+    AUDIO_PLUS: '侧重音质与表现力，适合旁白和角色演绎。',
+    DEFAULT_MODEL: 'CosyVoice 的快速合成版本，适合短句。',
+    'cosyvoice-v3-plus': '侧重音色表现力，支持龙安洋和龙安欢。',
+    'cosyvoice-v2': '支持龙小淳、龙三叔等预置音色。',
+    QWEN: '实时合成，支持芊悦、晨煦等千问音色。',
+}
+AUDIO_VOICES = {
+    '龙安欢 · 元气女声': 'longanhuan_v3.1',
+    '龙安灵心 · 温柔女声': 'longanlingxin_v3.1',
+    '许南川 · 磁性男声': 'xunanchuan_v3.1',
+    '龙安风悦 · 亲切女声': 'longanfengyue_v3.1',
 }
 V3_VOICES = {'龙安洋 · 阳光男声': DEFAULT_VOICE, '龙安欢 · 元气女声': 'longanhuan'}
 MAX_AUDIO_BYTES = 4_000_000
 SAMPLE_RATE = 24000
 
 
-def model_options(region):
+def model_options(region, group=None):
+    allowed = MODEL_GROUPS[group] if group else MODELS.values()
     return {label: model for label, model in MODELS.items()
-            if region == 'cn-beijing' or model != 'cosyvoice-v2'}
+            if model in allowed and (region == 'cn-beijing' or model != 'cosyvoice-v2')}
 
 
 def voice_options(region, model):
+    if model in (AUDIO_FLASH, AUDIO_PLUS):
+        if model == AUDIO_FLASH and region == 'cn-beijing':
+            return {**AUDIO_VOICES, '安明远 · 清亮男声': 'anmingyuan_v3.1',
+                    '温怀清 · 柔和女声': 'wenhuaiqing_v3.1'}
+        return AUDIO_VOICES
     if model == QWEN:
         return {'芊悦 · Cherry': 'Cherry', '晨煦 · Ethan': 'Ethan',
                 '千雪 · Chelsie': 'Chelsie', '苏瑶 · Serena': 'Serena'}
@@ -71,7 +100,7 @@ def add_audio(audio, chunk):
         raise RuntimeError('百炼返回的音频过大')
 
 
-async def cosyvoice(ws, model, voice, text, speed, cancel):
+async def duplex_speech(ws, model, voice, text, speed, cancel):
     task_id = uuid.uuid4().hex
     audio = bytearray()
 
@@ -160,7 +189,7 @@ async def synthesize(text, *, token, region, workspace, model, voice, rate, canc
                                               max_msg_size=1_000_000) as ws:
                     speed = max(0.5, min(2.0, 1 + rate / 100))
                     audio = (await qwen(ws, voice, text, speed, cancel) if model == QWEN
-                             else await cosyvoice(ws, model, voice, text, speed, cancel))
+                             else await duplex_speech(ws, model, voice, text, speed, cancel))
     except aiohttp.WSServerHandshakeError as exc:
         if exc.status in (401, 403):
             raise RuntimeError(f'百炼鉴权失败（HTTP {exc.status}），请检查密钥、地域和业务空间') from None

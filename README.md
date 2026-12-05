@@ -1,6 +1,6 @@
 # CloudMic Next · 云麦下一代
 
-**CloudMic 2.2 内置 Kokoro 离线语音，并支持阿里云百炼、Azure Speech 和独立 HTTPS 中转。** 为言语障碍人士、需要文字发声的人，以及不方便开口的玩家提供更简单的交流方式。
+**CloudMic 内置 Kokoro 离线语音，并支持阿里云百炼、Azure Speech 和独立 HTTPS 中转。** 为言语障碍人士、需要文字发声的人，以及不方便开口的玩家提供更简单的交流方式。
 
 手机打字，电脑发声，让游戏和聊天软件里的对方听见你。
 
@@ -50,7 +50,7 @@ Windows 内核驱动仍需管理员权限，受限云电脑若禁止安装，需
 | Kokoro v1.1 INT8（默认） | 本机 CPU 合成，中英混读和多种音色 | 模型随 Windows 版打包，无需 API 密钥 |
 | 仅在线自然语音 | 在线失败时直接报告，不切换声音 | 网络可用 |
 | 本地语音 | 不需要联网，响应通常更直接 | 音质和语言取决于 Windows 已安装的语音包 |
-| 阿里云百炼 | CosyVoice V3 Flash、V3 Plus、V2，以及千问 3 TTS Flash Realtime | 在设置中选择地域、模型，填写百炼 API Key。支持模型以地域可用性为准 |
+| 阿里云百炼 | Qwen-Audio 3.1 Flash / Plus、CosyVoice V3 Flash / V3 Plus / V2，以及千问 3 TTS Flash Realtime | 在设置中选地域、模型系列、模型和音色，填写百炼 API Key |
 | Azure Speech | 官方接口，使用个人订阅 | 在设置中填写区域和密钥；费用由你的订阅承担 |
 
 网络、模型合成、文字长度与音频设备都会影响延迟；本项目**不承诺固定毫秒数或所有网络下的可达性**。界面的 `ms` 是电脑接收文字至开始播放的时间，不包含手机到电脑的传输，也不证明对方已听见。
@@ -82,10 +82,9 @@ desktop/
   CloudMic.spec         独立 EXE 打包配置
 tests/                  桌面队列与取消等回归测试
 scripts/                中转集成检查与许可证收集
-.github/workflows/      Windows 构建、EXE 启动检查与 Release 发布
 ```
 
-Windows 开发使用 Python 3.12，运行 `desktop/build.bat`。运行测试：
+Windows 开发使用 Python 3.12，运行 `desktop/build.bat` 在本机打包，生成 `desktop/dist/CloudMic.exe`。GitHub Releases 提供已发布的二进制版本。运行测试：
 
 ```bash
 python -m pip install -r desktop/requirements-dev.txt
