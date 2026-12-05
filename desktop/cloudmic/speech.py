@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 import aiohttp
 import edge_tts
+from . import bailian, credentials
 from .config import Settings
 from .kokoro import Kokoro
 
@@ -63,25 +64,6 @@ def sapi_bytes(text: str, rate: int, cancel: threading.Event) -> bytes:
         pythoncom.CoUninitialize()
 
 
-def azure_key():
-    if os.name != 'nt': return ''
-    try:
-        import win32cred
-        return win32cred.CredRead('CloudMicNext/Azure', win32cred.CRED_TYPE_GENERIC)['CredentialBlob'].decode('utf-16-le')
-    except Exception: return ''
-
-
-def save_azure_key(value):
-    import win32cred
-    if value:
-        win32cred.CredWrite({'Type': win32cred.CRED_TYPE_GENERIC, 'TargetName': 'CloudMicNext/Azure',
-                            'UserName': 'CloudMic', 'CredentialBlob': value.encode('utf-16-le'),
-                            'Persist': win32cred.CRED_PERSIST_LOCAL_MACHINE}, 0)
-    else:
-        try: win32cred.CredDelete('CloudMicNext/Azure', win32cred.CRED_TYPE_GENERIC)
-        except Exception: pass
-
-
 class Synthesizer:
     def __init__(self):
         self.cache = OrderedDict()
@@ -90,7 +72,12 @@ class Synthesizer:
         self.kokoro = Kokoro()
 
     async def synthesize(self, text: str, cfg: Settings, cancel: threading.Event):
+        token = None
         key = (text, cfg.engine, cfg.voice, cfg.kokoro_voice, cfg.rate, cfg.azure_region)
+        if cfg.engine == 'bailian':
+            token = credentials.load_key(credentials.BAILIAN)
+            key = (text, cfg.engine, cfg.bailian_region, cfg.bailian_workspace,
+                   cfg.bailian_model, cfg.bailian_voice, cfg.rate, hash(token))
         if key in self.cache:
             self.cache.move_to_end(key)
             return self.cache[key]
@@ -100,9 +87,15 @@ class Synthesizer:
                 result = (audio, 'Kokoro 本地语音')
             elif cfg.engine == 'sapi':
                 result = (await asyncio.to_thread(sapi_bytes, text, cfg.rate, cancel), '本地语音')
+            elif cfg.engine == 'bailian':
+                audio = await bailian.synthesize(
+                    text, token=token, region=cfg.bailian_region, workspace=cfg.bailian_workspace,
+                    model=cfg.bailian_model, voice=cfg.bailian_voice, rate=cfg.rate, cancel=cancel,
+                )
+                result = (audio, '阿里云百炼')
             elif cfg.engine == 'azure':
                 from xml.sax.saxutils import escape
-                token = azure_key()
+                token = credentials.load_key(credentials.AZURE)
                 if not token: raise RuntimeError('请在设置中填写 Azure Speech 密钥')
                 if not re.fullmatch(r'[a-z0-9-]{2,40}', cfg.azure_region): raise RuntimeError('Azure 区域无效')
                 body = f'<speak version="1.0" xml:lang="zh-CN"><voice name="{cfg.voice}"><prosody rate="{cfg.rate:+d}%">{escape(text)}</prosody></voice></speak>'
