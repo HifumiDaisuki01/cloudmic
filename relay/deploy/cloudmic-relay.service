@@ -1,0 +1,21 @@
+[Unit]
+Description=CloudMic relay
+After=network.target
+ConditionPathExists=/www/wwwroot/cm/public/index.html
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/www/wwwroot/cm
+ExecStart=/www/wwwroot/cm/.venv/bin/python /www/wwwroot/cm/server.py --origin https://cm.keran.cc --behind-proxy
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+UMask=077
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+[Install]
+WantedBy=multi-user.target

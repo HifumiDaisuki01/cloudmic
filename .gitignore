@@ -28,3 +28,4 @@ Thumbs.db
 .DS_Store
 
 desktop/vendor/*.zip
+desktop/vendor/kokoro-int8-multi-lang-v1_1/

@@ -17,6 +17,7 @@ from .config import Settings, VOICES, validate_relay
 from .transport import Backend
 from .audio import outputs, reinitialize
 from . import driver
+from . import kokoro
 from .speech import save_azure_key
 
 BG = '#F6F7FB'
@@ -132,9 +133,10 @@ class App(ctk.CTk):
         label(right,text='你的声音，由你选择。',text_color=INK,font=font(21,'bold'),anchor='w').grid(row=0,column=0,sticky='ew',padx=24,pady=(24,0))
         label(right,text='选好音色和输出设备，就可以开始交流。',text_color=MUTED,font=font(11),anchor='w').grid(row=1,column=0,sticky='ew',padx=24,pady=(3,16))
         label(right,text='音色',text_color=MUTED,font=font(11),anchor='w').grid(row=2,column=0,sticky='ew',padx=24)
-        self.voice_var = tk.StringVar(value=next((k for k,v in VOICES.items() if v==self.cfg.voice),next(iter(VOICES))))
+        self.voice_var = tk.StringVar()
         self.voice = ctk.CTkOptionMenu(right,variable=self.voice_var,values=list(VOICES),command=lambda _:self.apply(),height=36,font=font(12),dropdown_font=font(12),fg_color='#F0F2FF',button_color='#E4E8FF',button_hover_color='#D8DFFF',text_color=INK)
         self.voice.grid(row=3,column=0,sticky='ew',padx=24,pady=(6,12))
+        self.refresh_voices()
         line=ctk.CTkFrame(right,fg_color='transparent');line.grid(row=4,column=0,sticky='ew',padx=24)
         label(line,text='语速',font=font(11),text_color=MUTED).pack(side='left')
         self.rate_label=label(line,text=f'{100+self.cfg.rate}%',font=font(11),text_color=MUTED);self.rate_label.pack(side='right')
@@ -166,9 +168,28 @@ class App(ctk.CTk):
         ctk.CTkButton(foot,text='关于与许可',command=self.about_window,fg_color='transparent',text_color=MUTED,font=font(10),height=24,width=80).pack(side='left',padx=8)
         ctk.CTkButton(foot,text='安装虚拟麦 · VB-Audio ↗',command=self.driver_help,fg_color='transparent',text_color=BLUE,font=font(10),height=24,width=160).pack(side='right')
 
+    def refresh_voices(self):
+        if self.cfg.engine == 'kokoro':
+            voices = kokoro.VOICES
+            current = self.cfg.kokoro_voice
+            if current not in voices.values():
+                voices = {**voices, f'Kokoro 音色 {current}': current}
+        elif self.cfg.engine == 'sapi':
+            voices, current = {'Windows 系统默认': None}, None
+        else:
+            voices, current = VOICES, self.cfg.voice
+        self.voice_choices = voices
+        self.voice.configure(values=list(voices))
+        self.voice_var.set(next((key for key, value in voices.items() if value == current), next(iter(voices))))
+
     def apply(self):
         name=self.device_var.get()
-        self.cfg=replace(self.cfg,voice=VOICES[self.voice_var.get()],rate=int(self.rate.get()),device='' if name=='自动选择虚拟麦克风' else name,preview=self.preview_var.get())
+        voice = self.voice_choices[self.voice_var.get()]
+        if self.cfg.engine == 'kokoro':
+            self.cfg = replace(self.cfg, kokoro_voice=voice)
+        elif self.cfg.engine in ('edge', 'azure'):
+            self.cfg = replace(self.cfg, voice=voice)
+        self.cfg=replace(self.cfg,rate=int(self.rate.get()),device='' if name=='自动选择虚拟麦克风' else name,preview=self.preview_var.get())
         self.backend.settings=self.cfg
         try:self.cfg.save()
         except OSError:self.speech_status.configure(text='设置保存失败，请检查本机用户目录权限。')
@@ -300,7 +321,7 @@ class App(ctk.CTk):
         win.grid_columnconfigure(0,weight=1)
         label(win,text='声音与连接',font=font(22,'bold'),text_color=INK,anchor='w').grid(row=0,column=0,sticky='ew',padx=26,pady=(24,14))
         label(win,text='语音服务',font=font(12),text_color=MUTED,anchor='w').grid(row=1,column=0,sticky='ew',padx=26)
-        engines={'自然语音 · 失败时回退本地':'auto','仅在线自然语音':'edge','仅本地语音 · 离线':'sapi','Azure Speech · 自备密钥':'azure'}
+        engines={'Kokoro v1.1 · 本地自然语音':'kokoro','仅在线自然语音':'edge','仅本地语音 · 离线':'sapi','Azure Speech · 自备密钥':'azure'}
         engine=tk.StringVar(value=next(k for k,v in engines.items() if v==self.cfg.engine))
         ctk.CTkOptionMenu(win,variable=engine,values=list(engines),font=font(12),height=36).grid(row=2,column=0,sticky='ew',padx=26,pady=(6,14))
         volume=ctk.CTkSlider(win,from_=0,to=100,number_of_steps=100);volume.set(self.cfg.volume*100)
@@ -311,7 +332,7 @@ class App(ctk.CTk):
         label(win,text='Azure 区域 / 密钥（选填，仅保存在 Windows 凭据管理器）',font=font(11),text_color=MUTED,anchor='w').grid(row=7,column=0,sticky='ew',padx=26)
         region=ctk.CTkEntry(win,height=34,font=font(12));region.insert(0,self.cfg.azure_region);region.grid(row=8,column=0,sticky='ew',padx=26,pady=(6,7))
         key=ctk.CTkEntry(win,height=34,font=font(12),show='•',placeholder_text='留空保留已存密钥；输入 - 删除密钥');key.grid(row=9,column=0,sticky='ew',padx=26,pady=(0,10))
-        label(win,text='在线文字会发送到选定语音服务。\n默认在线服务非商业 SLA，网络异常时可使用本地语音。',font=font(10),text_color=MUTED,justify='left',anchor='w').grid(row=10,column=0,sticky='ew',padx=26,pady=(0,14))
+        label(win,text='Kokoro 在电脑本机合成，无需 API 密钥。\n选择在线语音时，文字会发送到对应服务。',font=font(10),text_color=MUTED,justify='left',anchor='w').grid(row=10,column=0,sticky='ew',padx=26,pady=(0,14))
         def save():
             try:
                 address=validate_relay(relay.get())
@@ -321,6 +342,7 @@ class App(ctk.CTk):
                 changed=address!=self.cfg.relay
                 self.cfg=replace(self.cfg,relay=address,engine=engines[engine.get()],volume=volume.get()/100,azure_region=region.get().strip())
                 self.cfg.save();self.backend.settings=self.cfg
+                self.refresh_voices()
                 if changed:self.backend.rotate()
                 win.destroy()
             except Exception as exc:messagebox.showerror('无法保存',str(exc),parent=win)
@@ -339,9 +361,12 @@ class App(ctk.CTk):
         with tempfile.TemporaryDirectory(prefix='cloudmic-driver-check-') as temp:
             setup=driver.prepare_installer(directory=Path(temp))
             bundled=setup.read_bytes()[:2]==b'MZ'
-        report.write_text(json.dumps({'ok':self.winfo_width()>=860 and bundled and driver.install_api_available() and self.speech_status.winfo_rooty()+self.speech_status.winfo_height()<self.winfo_rooty()+self.winfo_height(), 'version':__version__,
+        import miniaudio
+        sample = kokoro.Kokoro().synthesize('等我三秒，去 B 点。', self.cfg.kokoro_voice, 0, threading.Event())
+        model_ok = miniaudio.decode(sample).num_frames > 0
+        report.write_text(json.dumps({'ok':self.winfo_width()>=860 and bundled and model_ok and driver.install_api_available() and self.speech_status.winfo_rooty()+self.speech_status.winfo_height()<self.winfo_rooty()+self.winfo_height(), 'version':__version__,
             'width':self.winfo_width(),'height':self.winfo_height(),'screen':[self.winfo_screenwidth(),self.winfo_screenheight()], 'audio_devices':len(outputs()),
-            'bundled_driver_verified':bundled,'elevation_api_available':driver.install_api_available(),'driver_installation_executed':False,
+            'bundled_driver_verified':bundled,'kokoro_sample_decoded':model_ok,'elevation_api_available':driver.install_api_available(),'driver_installation_executed':False,
             'ui':'packaged application startup and embedded driver extraction; no physical audio playback tested'},ensure_ascii=False),encoding='utf-8')
         self.quit_app()
 
