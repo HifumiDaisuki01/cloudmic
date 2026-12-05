@@ -83,7 +83,7 @@ class Settings:
                 obj['bailian_workspace'] = ''
             s = cls(**obj)
             validate_relay(s.relay)
-            if s.voice not in VOICES.values() or s.engine not in ('kokoro', 'edge', 'sapi', 'azure', 'bailian'):
+            if s.voice not in VOICES.values() or s.engine not in ('kokoro', 'matcha', 'edge', 'sapi', 'azure', 'bailian'):
                 raise ValueError('Invalid settings')
             return cls(**{**asdict(s), 'rate': max(-50, min(50, int(s.rate))), 'volume': max(0.0, min(1.0, float(s.volume)))})
         except (OSError, ValueError, TypeError):

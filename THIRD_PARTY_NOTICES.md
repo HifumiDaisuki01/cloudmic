@@ -60,3 +60,14 @@ portable release's license directory.
 
 - https://github.com/k2-fsa/sherpa-onnx
 - https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh
+
+
+## Matcha offline synthesis
+
+CloudMic includes the sherpa-onnx export of the Matcha Chinese/English model
+by dengcunqin and the paired Vocos vocoder. The upstream model card and
+license texts accompany the Windows ZIP.
+
+- https://modelscope.cn/models/dengcunqin/matcha_tts_zh_en_20251010
+- https://huggingface.co/csukuangfj/matcha-icefall-zh-en
+- https://github.com/charactr-platform/vocos

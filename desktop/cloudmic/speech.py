@@ -13,7 +13,7 @@ import aiohttp
 import edge_tts
 from . import bailian, credentials
 from .config import Settings
-from .kokoro import Kokoro
+from .offline import OfflineVoice
 
 MAX_TEXT = 500
 MAX_QUEUE = 8
@@ -69,7 +69,7 @@ class Synthesizer:
         self.cache = OrderedDict()
         self.cache_bytes = 0
         self.semaphore = asyncio.Semaphore(2)
-        self.kokoro = Kokoro()
+        self.offline = {name: OfflineVoice(name) for name in ('kokoro', 'matcha')}
 
     async def synthesize(self, text: str, cfg: Settings, cancel: threading.Event):
         token = None
@@ -82,9 +82,11 @@ class Synthesizer:
             self.cache.move_to_end(key)
             return self.cache[key]
         async with self.semaphore:
-            if cfg.engine == 'kokoro':
-                audio = await asyncio.to_thread(self.kokoro.synthesize, text, cfg.kokoro_voice, cfg.rate, cancel)
-                result = (audio, 'Kokoro 本地语音')
+            if cfg.engine in self.offline:
+                speaker = cfg.kokoro_voice if cfg.engine == 'kokoro' else 0
+                offline = self.offline[cfg.engine]
+                audio = await asyncio.to_thread(offline.synthesize, text, speaker, cfg.rate, cancel)
+                result = (audio, f'{cfg.engine.title()} 本地语音')
             elif cfg.engine == 'sapi':
                 result = (await asyncio.to_thread(sapi_bytes, text, cfg.rate, cancel), '本地语音')
             elif cfg.engine == 'bailian':
@@ -92,7 +94,7 @@ class Synthesizer:
                     text, token=token, region=cfg.bailian_region, workspace=cfg.bailian_workspace,
                     model=cfg.bailian_model, voice=cfg.bailian_voice, rate=cfg.rate, cancel=cancel,
                 )
-                result = (audio, '阿里云百炼')
+                result = (audio, f'阿里云百炼 · {cfg.bailian_model}')
             elif cfg.engine == 'azure':
                 from xml.sax.saxutils import escape
                 token = credentials.load_key(credentials.AZURE)
@@ -212,7 +214,8 @@ class SpeechQueue:
                         first = False
                     await asyncio.to_thread(self.play, audio, item.cfg.device, item.cfg.preview, item.cfg.volume, item.cancel, started)
                 state = 'cancelled' if item.cancel.is_set() else 'done'
-                self.remember(item.id, state); self.status(item.id, state, '', 0)
+                self.remember(item.id, state)
+                self.status(item.id, state, engine if state == 'done' else '', 0)
             except asyncio.CancelledError:
                 self.remember(item.id, 'cancelled'); self.status(item.id, 'cancelled', '', 0)
                 # Child synth cancellation means Stop; cancellation of the runner means shutdown.

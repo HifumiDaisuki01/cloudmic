@@ -13,11 +13,11 @@ from PIL import ImageTk
 import qrcode
 from . import __version__
 from .branding import make_mark
-from .config import Settings, VOICES, validate_relay
+from .config import DEFAULT_RELAY, Settings, VOICES, validate_relay
 from .transport import Backend
 from .audio import outputs, reinitialize
 from . import bailian, credentials, driver
-from . import kokoro
+from . import offline
 
 BG = '#F6F7FB'
 CARD = '#FFFFFF'
@@ -58,6 +58,7 @@ class App(ctk.CTk):
         self.backend = Backend(self.cfg)
         self.pair_url = ''
         self.pair_expires = 0
+        self.relay_connected = False
         self.last_message = ''
         self.closing = False
         self.tray = None
@@ -123,9 +124,13 @@ class App(ctk.CTk):
         row.grid(row=5, column=0)
         button(row,'复制链接',self.copy_link,width=95).pack(side='left',padx=(0,6))
         button(row,'刷新配对',self.backend.rotate,width=95).pack(side='left')
-        self.phone_count = label(left, text='等待手机连接', text_color=MUTED, font=font(11))
+        self.phone_count = label(left, text='正在准备中转连接', text_color=MUTED, font=font(11),
+                                 wraplength=220, justify='center')
         self.phone_count.grid(row=6,column=0,pady=(19,6))
-        label(left, text='手机和电脑不必连接同一 Wi-Fi\n连接中断会自动重连', text_color=MUTED,font=font(10),justify='center').grid(row=7,column=0,pady=(5,20))
+        self.relay_error = label(left, text='', text_color='#9B414F', font=font(10),
+                                 wraplength=220, justify='center')
+        self.relay_error.grid(row=7, column=0, pady=(0, 12))
+        self.relay_error.grid_remove()
         right = ctk.CTkFrame(body, fg_color=CARD, corner_radius=20, border_width=1, border_color=BORDER)
         right.grid(row=0,column=1,sticky='nsew')
         right.grid_columnconfigure(0,weight=1)
@@ -159,8 +164,9 @@ class App(ctk.CTk):
         self.test_text.grid(row=11,column=0,sticky='ew',padx=24,pady=(6,10))
         self.test_text.bind('<Return>',lambda _:self.test())
         actions=ctk.CTkFrame(right,fg_color='transparent');actions.grid(row=12,column=0,sticky='ew',padx=24)
-        button(actions,'试听 / 测试朗读',self.test,True,width=150).pack(side='left')
-        button(actions,'停止并清空',self.backend.stop_speech,width=115).pack(side='left',padx=10)
+        button(actions, '测试当前输出', self.test, True, width=116).pack(side='left')
+        button(actions, '仅用扬声器试听', lambda: self.test(speakers_only=True), width=124).pack(side='left', padx=8)
+        button(actions, '停止并清空', self.backend.stop_speech, width=98).pack(side='left')
         self.speech_status=label(right,text='准备好了，等待你想说的话。',font=font(10),text_color=MUTED,anchor='w',wraplength=460,justify='left')
         self.speech_status.grid(row=13,column=0,sticky='ew',padx=24,pady=(12,18))
         foot=ctk.CTkFrame(self,fg_color='transparent');foot.grid(row=2,column=0,sticky='ew',padx=32,pady=(16,20))
@@ -170,10 +176,12 @@ class App(ctk.CTk):
 
     def refresh_voices(self):
         if self.cfg.engine == 'kokoro':
-            voices = kokoro.VOICES
+            voices = offline.VOICES
             current = self.cfg.kokoro_voice
             if current not in voices.values():
                 voices = {**voices, f'Kokoro 音色 {current}': current}
+        elif self.cfg.engine == 'matcha':
+            voices, current = {'Matcha · 中英语音': None}, None
         elif self.cfg.engine == 'bailian':
             voices = bailian.voice_options(self.cfg.bailian_region, self.cfg.bailian_model)
             current = self.cfg.bailian_voice
@@ -181,7 +189,9 @@ class App(ctk.CTk):
             voices, current = {'Windows 系统默认': None}, None
         else:
             voices, current = VOICES, self.cfg.voice
-        caption = '音色'
+        caption = {'kokoro': '音色 · Kokoro 离线', 'matcha': '音色 · Matcha 离线',
+                   'sapi': '音色 · Windows 本地', 'edge': '音色 · Edge TTS',
+                   'azure': '音色 · Azure Speech'}.get(self.cfg.engine, '音色')
         if self.cfg.engine == 'bailian':
             model_name = next(name for name, model in bailian.MODELS.items() if model == self.cfg.bailian_model)
             caption = f'音色 · {model_name}'
@@ -208,11 +218,12 @@ class App(ctk.CTk):
         self.rate_label.configure(text=f'{100+int(value)}%')
         self.apply()
 
-    def test(self):
+    def test(self, *, speakers_only=False):
         text=self.test_text.get().strip()
         if not text:return
         if len(text)>500:self.speech_status.configure(text='每条最多 500 字');return
-        self.apply();self.backend.test(text)
+        self.apply()
+        self.backend.test(text, speakers_only=speakers_only)
 
     def refresh_devices(self):
         if self.driver_installing:return
@@ -250,12 +261,31 @@ class App(ctk.CTk):
                 image=qrcode.make(self.pair_url).convert('RGB')
                 self.qr_image=ctk.CTkImage(image,size=(204,204))
                 self.qr.configure(image=self.qr_image,text='')
+            elif kind=='room_clear':
+                self.pair_url = ''
+                self.pair_expires = 0
+                self.code.configure(text='— — — —')
+                self.expiry.configure(text='等待新配对码')
+                self.qr.configure(image=None, text='等待中转连接')
             elif kind=='connection':
-                state=event['state'];message=event['message']
-                self.connection.configure(text='安全连接已建立' if state=='on' else '连接中…' if state=='wait' else '正在重连…',text_color='#138466' if state=='on' else MUTED)
-                self.phone_count.configure(text=message)
-            elif kind=='peers':
-                n=event['phones'];self.phone_count.configure(text=f'{n} 台手机已连接' if n else '等待手机连接')
+                state = event['state']
+                self.relay_connected = state == 'on'
+                caption = '安全连接已建立' if state == 'on' else '连接中…' if state == 'wait' else '正在重连…'
+                self.connection.configure(text=caption, text_color='#138466' if self.relay_connected else MUTED)
+                if self.relay_connected:
+                    self.phone_count.configure(text=event['message'])
+                    self.relay_error.grid_remove()
+                elif state == 'off':
+                    self.phone_count.configure(text='配对暂不可用')
+                    self.relay_error.configure(text=event['message'])
+                    self.relay_error.grid()
+                else:
+                    self.phone_count.configure(text=event['message'])
+                if not self.pair_url:
+                    self.qr.configure(text='等待中转认证' if state == 'wait' else '等待中转连接')
+            elif kind=='peers' and self.relay_connected:
+                n = event['phones']
+                self.phone_count.configure(text=f'{n} 台手机已连接' if n else '等待手机连接')
             elif kind=='speech':
                 labels={'queued':'消息已接收，正在排队','synthesizing':'正在合成语音…','playing':'正在朗读','done':'朗读完成','failed':'朗读失败','cancelled':'已停止朗读'}
                 text=labels.get(event['state'],event['state'])
@@ -362,7 +392,8 @@ class App(ctk.CTk):
             return control
 
         engines = {
-            'Kokoro v1.1 · 本地自然语音': 'kokoro', '阿里云百炼 · 自备 API Key': 'bailian',
+            'Kokoro v1.1 · 离线': 'kokoro', 'Matcha · 中英离线': 'matcha',
+            '阿里云百炼 · 自备 API Key': 'bailian',
             'Azure Speech · 自备密钥': 'azure', '仅在线自然语音': 'edge', '仅本地语音 · 离线': 'sapi',
         }
         engine = tk.StringVar(value=next(key for key, value in engines.items() if value == self.cfg.engine))
@@ -463,6 +494,14 @@ class App(ctk.CTk):
         field_label(form, 'HTTPS 中转地址（更改后需重新配对）', 5)
         relay = entry(form, 6, self.cfg.relay)
 
+        def reset_relay():
+            relay.delete(0, 'end')
+            relay.insert(0, DEFAULT_RELAY)
+
+        ctk.CTkButton(form, text='恢复官方中转', command=reset_relay, height=28, width=112,
+                      fg_color='#F0F2FF', text_color=BLUE).grid(
+            row=7, column=0, sticky='w', padx=10, pady=(0, 8))
+
         def save():
             try:
                 address = validate_relay(relay.get())
@@ -514,11 +553,15 @@ class App(ctk.CTk):
             setup=driver.prepare_installer(directory=Path(temp))
             bundled=setup.read_bytes()[:2]==b'MZ'
         import miniaudio
-        sample = kokoro.Kokoro().synthesize('等我三秒，去 B 点。', self.cfg.kokoro_voice, 0, threading.Event())
-        model_ok = miniaudio.decode(sample).num_frames > 0
-        report.write_text(json.dumps({'ok':self.winfo_width()>=860 and bundled and model_ok and driver.install_api_available() and self.speech_status.winfo_rooty()+self.speech_status.winfo_height()<self.winfo_rooty()+self.winfo_height(), 'version':__version__,
+        def can_synthesize(engine, speaker):
+            sample = offline.OfflineVoice(engine).synthesize('等我三秒，去 B 点。', speaker, 0, threading.Event())
+            return miniaudio.decode(sample).num_frames > 0
+
+        model_ok = can_synthesize('kokoro', 3)
+        matcha_ok = can_synthesize('matcha', 0)
+        report.write_text(json.dumps({'ok':self.winfo_width()>=860 and bundled and model_ok and matcha_ok and driver.install_api_available() and self.speech_status.winfo_rooty()+self.speech_status.winfo_height()<self.winfo_rooty()+self.winfo_height(), 'version':__version__,
             'width':self.winfo_width(),'height':self.winfo_height(),'screen':[self.winfo_screenwidth(),self.winfo_screenheight()], 'audio_devices':len(outputs()),
-            'bundled_driver_verified':bundled,'kokoro_sample_decoded':model_ok,'elevation_api_available':driver.install_api_available(),'driver_installation_executed':False,
+            'bundled_driver_verified':bundled,'kokoro_sample_decoded':model_ok,'matcha_sample_decoded':matcha_ok,'elevation_api_available':driver.install_api_available(),'driver_installation_executed':False,
             'ui':'packaged application startup and embedded driver extraction; no physical audio playback tested'},ensure_ascii=False),encoding='utf-8')
         self.quit_app()
 
